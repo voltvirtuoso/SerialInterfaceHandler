@@ -1,438 +1,235 @@
-# Serial Interface Handler (SIH)
+# Serial Interface Handler (SIH) 2.1
 
-A comprehensive serial interface handler for ESP8266 and ESP32 that provides WiFi management, credential storage, and an interactive command system with menu navigation.
+A serial command shell for **ESP32** and **ESP8266**: command registry with help, an interactive menu, multi-network WiFi management with non-blocking auto-reconnect, and persistent credential storage. One code base for both chips.
 
-## Table of Contents
-- [Features](#features)
-- [Installation](#installation)
-- [Getting Started](#getting-started)
-- [Basic Usage](#basic-usage)
-- [Available Commands](#available-commands)
-- [Adding Custom Commands](#adding-custom-commands)
-- [Creating New Menu Options](#creating-new-menu-options)
-- [Configuration Options](#configuration-options)
-- [Platform Support](#platform-support)
-- [Examples](#examples)
-- [API Documentation](#api-documentation)
-- [Contributing](#contributing)
-- [License](#license)
+```cpp
+#include <SIH.h>
+SIH sih(&Serial);
+
+void setup() { sih.begin(115200); }
+void loop()  { sih.process(); }
+```
+
+Open the serial monitor at 115200 baud, then:
+
+```
+> wifi connect "My Network" mypassword
+Connecting to My Network...
+Connected to My Network
+IP address: 192.168.1.50
+```
+
+The network is saved and re-joined automatically after every reboot.
 
 ## Features
 
-- **Unified Interface**: Works seamlessly on both ESP8266 and ESP32 platforms with automatic platform detection. 
-- **WiFi Management**: Scan, connect, auto-connect, and manage WiFi networks with credential storage.
-- **Interactive Menus**: User-friendly menu system with timeout protection and navigation.
-- **Command System**: Extensible command handler with categories, descriptions, and usage information.
-- **Help System**: Comprehensive help documentation with context-sensitive assistance.
-- **Auto-Reconnect**: Intelligent reconnection logic that prioritizes successful networks.
-- **Credential Storage**: Secure storage of WiFi credentials with success tracking (EEPROM for ESP8266, NVS for ESP32).
-- **System Monitoring**: Real-time status monitoring with watchdog protection.
-- **Timeout Management**: Inactivity detection with automatic return to command mode.
+- **One API for both chips.** `#include <SIH.h>`, `SIH sih(&Serial);` - the storage backend (NVS on ESP32, EEPROM on ESP8266) is chosen at compile time.
+- **Any serial port.** Takes any `Stream*`: `Serial`, USB-CDC on ESP32-S2/S3/C3, `SoftwareSerial`, ...
+- **Non-blocking WiFi.** `begin()` returns immediately; stored networks are tried best-first in the background, and dropped connections are repaired without stalling `loop()`.
+- **Up to 5 saved networks**, ranked by success count, least-useful evicted first.
+- **Command shell.** Case-insensitive commands, quoted arguments (`wifi connect "My Net" pw`), categorised `help`, backspace/Ctrl-U editing, CR / LF / CRLF terminals.
+- **Interactive menu** with masked password entry, scan-and-pick, hidden SSIDs, credential management, system status.
+- **Gentle on flash.** Connection attempts are counted in RAM; flash is written only when something worth keeping changes.
+- **Modular.** Eight compile-time feature flags; whatever you switch off is compiled out (no code, no RAM, no includes). Run it as a pure serial shell with `SIH_ENABLE_WIFI=0` when your RTOS/firmware owns WiFi.
+- **RTOS-ready.** Optional FreeRTOS task (`startTask()`) and thread-safe command registration on ESP32.
+- **Terminal comfort.** Up/Down history, Tab completion of command names.
+- **Access control.** Optional PIN lock with masked login, brute-force lockout and idle auto-lock.
+- **Host-tested.** `test/host/run.sh` builds and runs the code on a PC against mocked cores for ESP32 and ESP8266 across seven flag configurations, plus AddressSanitizer, UBSan and ThreadSanitizer runs.
 
 ## Installation
 
-### Using Arduino Library Manager
-1. Open the Arduino IDE
-2. Navigate to **Sketch** > **Include Library** > **Manage Libraries**
-3. Search for "Serial Interface Handler"
-4. Click **Install**
+**Arduino IDE:** Library Manager -> search "Serial Interface Handler" (or *Sketch -> Include Library -> Add .ZIP Library*).
+**PlatformIO:** `lib_deps = https://github.com/voltvirtuoso/SerialInterfaceHandler.git`
 
-### Manual Installation
-1. Download the repository as a ZIP file
-2. Extract the contents to your Arduino libraries folder (typically `~/Arduino/libraries/`)
-3. Rename the extracted folder to `SerialInterfaceHandler`
-4. Restart the Arduino IDE
+Targets arduino-esp32 2.x/3.x and the ESP8266 Arduino core 3.x (C++11 or newer).
 
-The primary header file name matches the library folder name, which is a best practice for Arduino libraries. 
+## Feature flags
 
-## Getting Started
+Everything that is switched off is compiled out. Set flags **for the whole build**:
 
-### Basic Setup
+| Flag | Default | Removes when `0` |
+|---|---|---|
+| `SIH_ENABLE_WIFI` | 1 | WiFi manager, credential storage (NVS/EEPROM), `wifi` / `creds` / `reconnect` commands, WiFi API of `SIH`, and the menu. **SIH never touches the radio.** |
+| `SIH_ENABLE_WIFI_AUTORECONNECT` | 1 | Background reconnect state machine (manual connect and events remain) |
+| `SIH_ENABLE_MENU` | 1 | Interactive menu (forced to 0 when WiFi is off) |
+| `SIH_ENABLE_SYSTEM_COMMANDS` | 1 | `status`, `system info`, `system reset` |
+| `SIH_ENABLE_HISTORY` | 1 | Up/Down command history (`SIH_HISTORY_SIZE`, default 8) |
+| `SIH_ENABLE_TAB_COMPLETE` | 1 | Tab completion |
+| `SIH_ENABLE_AUTH` | 1 | PIN lock, `login` / `logout` |
+| `SIH_ENABLE_RTOS` | 1 on ESP32 | `startTask()` / `stopTask()` and the mutex (ESP8266 has no FreeRTOS) |
+
+Where to set them:
+
+```ini
+; PlatformIO
+build_flags = -DSIH_ENABLE_WIFI=0 -DSIH_ENABLE_MENU=0
+```
+```sh
+# arduino-cli
+arduino-cli compile --build-property "compiler.cpp.extra_flags=-DSIH_ENABLE_WIFI=0" ...
+```
+Arduino IDE: uncomment the lines in `src/SIH_Config.h` inside the library folder.
+
+**Do not `#define` flags inside a sketch.** The library sources are compiled separately, so sketch and library would disagree about the class layout. SIH detects this at link time and fails with `undefined reference to SIH_build_flags_differ_between_sketch_and_library_...` instead of corrupting memory. `SIH::features()` returns the compiled-in feature list (shown by `status`).
+
+Code written against a disabled feature simply does not compile; wrap it in `#if SIH_ENABLE_WIFI` etc. (all bundled examples do).
+
+### When your RTOS / firmware owns WiFi
+
+Two levels, depending on how strictly SIH must stay away:
 
 ```cpp
-#include <SIH.h>
-
-// Create global instance
-SIH sih(&Serial);
-
-void setup() {
-  // Initialize the Serial Interface Handler
-  if (!sih.begin(115200)) {
-    Serial.println("Failed to initialize SIH");
-    while (true) {
-      delay(1000);
-    }
-  }
-  
-  // Set custom timeout (3 minutes)
-  sih.setTimeout(180000);
-}
-
-void loop() {
-  // Process the serial interface handler
-  sih.process();
-  delay(10); // Small delay to prevent watchdog reset
-}
+// 1. Compile-time (recommended): SIH has no WiFi code at all   ->  -DSIH_ENABLE_WIFI=0
+// 2. Run-time: keep the commands, but SIH never configures or reconnects WiFi by itself
+sih.setWiFiManaged(false);     // before begin(); explicit 'wifi connect' / 'wifi auto' still work
 ```
 
-## Basic Usage
+## Built-in commands
 
-After initialization, you can interact with the system through the serial monitor:
+| Command | Description |
+|---|---|
+| `help [command\|category]` | All commands by category, or details for one |
+| `?` | Quick help |
+| `menu` | Interactive menu (`0` exits, `b` returns to the main menu) |
+| `status` | Chip, memory, WiFi and saved networks |
+| `wifi scan` | List networks (strongest first, `[saved]` marker) |
+| `wifi connect <ssid> [password]` | Connect and save on success. Quote names with spaces |
+| `wifi status` / `wifi auto` / `wifi disconnect` | `disconnect` pauses background reconnect until `wifi auto` |
+| `creds list` / `creds remove <ssid>` / `creds clear` | Stored networks (passwords are never printed) |
+| `reconnect` | Try the stored networks now |
+| `system info` / `system reset` | Chip info / reboot |
+| `login [pin]` / `logout` | Unlock / lock the shell (only with a PIN set) |
 
-1. **Access Help System**:
-   ```
-   help
-   ?           // Quick help summary
-   help wifi   // Help for specific category
-   help menu   // Help for specific command
-   ```
-
-2. **Navigate Menus**:
-   ```
-   menu        // Enter main menu
-   1           // Select option 1 (WiFi Configuration)
-   0           // Exit menu mode
-   ```
-
-3. **WiFi Operations**:
-   ```
-   wifi scan   // Scan for networks
-   wifi auto   // Auto-connect to stored networks
-   wifi status // Check connection status
-   ```
-
-4. **Credential Management**:
-   ```
-   creds list  // List stored networks
-   creds clear // Clear all credentials
-   ```
-
-## Available Commands
-
-### System Commands
-- `help` - Show detailed help information
-- `?` - Quick help summary
-- `menu` - Access interactive menus
-- `status` - Show system status
-- `reconnect` - Force reconnection to stored networks
-- `system info` - Display hardware information
-- `system reset` - Restart the device
-
-### WiFi Commands
-- `wifi scan` - Scan for available networks
-- `wifi connect <ssid> <password>` - Connect to a network
-- `wifi status` - Check current WiFi status
-- `wifi auto` - Auto-connect to stored networks
-- `wifi disconnect` - Disconnect from current network
-
-### Credentials Commands
-- `creds list` - List stored networks
-- `creds remove <ssid>` - Remove a specific network
-- `creds clear` - Clear all stored credentials
-- `creds stats` - Show storage statistics (ESP32 only)
-
-## Adding Custom Commands
-
-The SIH library provides a flexible command registration system. To add your own commands:
-
-### Method 1: Using Lambda Functions (Recommended)
+## Adding your own commands
 
 ```cpp
-void setup() {
-  sih.begin();
-  
-  // Register a custom command
-  sih.registerCommand("hello", 
-    [](const std::vector<String>& args) {
-      Serial.println("Hello, World!");
-      if (!args.empty()) {
-        Serial.print("Arguments received: ");
-        for (const auto& arg : args) {
-          Serial.print(arg + " ");
-        }
-      }
-    },
-    "Say hello to the world",
-    "hello [name]",
-    "system"  // Category for organization
-  );
-}
+sih.registerCommand("led", [](const std::vector<String>& args) {
+    if (args.empty()) { sih.out().println("Usage: led on|off"); return; }
+    digitalWrite(LED_BUILTIN, args[0] == "on" ? HIGH : LOW);
+}, "Control the LED", "led on|off", "hardware");
 ```
 
-### Method 2: Using Member Functions
+`registerCommand(name, callback, description, usage, category)` - category groups the command in `help`. Registering a name that already exists (including built-ins such as `status`) replaces it. `unregisterCommand(name)` removes one. See `examples/CustomCommands`.
+
+## RTOS task mode (ESP32)
 
 ```cpp
-class MyDevice {
-public:
-  void handleCustomCommand(const std::vector<String>& args) {
-    Serial.println("Custom command executed!");
-    // Your implementation here
-  }
-};
-
-MyDevice device;
-
-void setup() {
-  sih.begin();
-  
-  // Register command with member function
-  sih.registerCommand("custom", 
-    [device](const std::vector<String>& args) {
-      device.handleCustomCommand(args);
-    },
-    "Execute custom device function",
-    "custom [options]",
-    "device"
-  );
-}
+sih.begin(115200);
+sih.startTask(6144, 1, tskNO_AFFINITY);   // stack bytes, priority, core
+// loop() is free for your own work
 ```
 
-### Command Registration Parameters
+`process()` then runs in its own FreeRTOS task. Command callbacks execute in that task, `registerCommand()` / `unregisterCommand()` are mutex-protected, and `stopTask()` ends it again. Data shared between your callbacks and other tasks is your responsibility (queue, mutex, atomic). See `examples/RTOSTask`.
+
+## Terminal features
+
+- **History:** Up/Down recall the last `SIH_HISTORY_SIZE` (8) commands; consecutive duplicates are stored once; passwords typed in masked prompts are never stored.
+- **Tab completion:** completes command names (`sta<Tab>` -> `status `); a second Tab lists the candidates.
+- Works with any VT100-style terminal (PuTTY, Tera Term, `screen`, `minicom`, the Arduino serial monitor has no key events, so use a real terminal for these two).
+
+## Access control (PIN lock)
 
 ```cpp
-void registerCommand(
-  const String& command,          // Command name (e.g., "hello")
-  CommandCallback handler,        // Function to execute
-  const String& description,      // Brief description for help
-  const String& usage,            // Usage example for help
-  const String& category = "general"  // Category for organization
-);
+sih.setAccessPin("4242");     // locked from now on; empty string disables
+sih.setAutoLock(120000);      // re-lock after 2 min without commands
 ```
 
-## Creating New Menu Options
+While locked only `help` and `login` work. `login <pin>` or just `login` (PIN typed masked). After 3 wrong PINs login is refused for 30 s (`SIH_AUTH_MAX_ATTEMPTS`, `SIH_AUTH_LOCKOUT_MS`). The PIN is compared in constant time and kept in RAM only. This is a convenience lock for a serial console, not a substitute for physical security; the WiFi passwords on flash are still plain text (see below). See `examples/SecureShell`.
 
-To add custom options to the interactive menu system:
-
-### Step 1: Define Your Menu Item Structure
+## WiFi events
 
 ```cpp
-// Add this to your sketch or modify the library source
-struct CustomMenuItem {
-  int id;
-  String label;
-  std::function<void()> action;
-  String description;
-  bool isEnabled;
+sih.onWiFiConnected([](const String& ssid) { /* start MQTT, NTP, OTA ... */ });
+sih.onWiFiDisconnected([]() { /* stop network services */ });
+```
+
+Fires exactly once per transition, whether SIH, an explicit command or another component caused it. Callbacks run inside `process()`.
+
+## Configuration
+
+Setters (all optional):
+
+| Call | Default | Meaning |
+|---|---|---|
+| `setPrompt("> ")` | none | Printed after each command |
+| `setEcho(bool)` | `true` | Echo typed characters (turn off if your terminal echoes locally) |
+| `setTimeout(ms)` | `60000` | Menu inactivity timeout |
+| `setHostname(name)` | `esp32-sih` / `esp8266-sih` | Call **before** `begin()` |
+| `setAutoReconnect(bool)` | `true` | Background reconnect to stored networks |
+| `setReconnectInterval(ms)` | `10000` | Wait between background rounds |
+| `setConnectTimeout(ms)` | `15000` | Per-network connect timeout |
+| `setVerbose(bool)` | `true` | Print background WiFi events (`WiFi: connected to ...`) |
+| `setAnsi(bool)` | `false` | Use ANSI clear-screen in menus |
+| `setIdleHook(fn)` | none | Called while a menu prompt waits (see below) |
+| `setWiFiManaged(bool)` | `true` | `false`: SIH never configures/reconnects WiFi on its own (before `begin()`) |
+| `setAccessPin(pin)` / `setAutoLock(ms)` / `lock()` | off | PIN lock (see above) |
+
+Further compile-time options (set like the feature flags, see above):
+
+`SIH_NVS_NAMESPACE` ("wifi_creds"), `SIH_EEPROM_SIZE` (1024), `SIH_EEPROM_OFFSET` (0, ESP8266: move SIH's data if you use EEPROM yourself), `SIH_MAX_LINE_LENGTH` (128), `SIH_HISTORY_SIZE` (8), `SIH_AUTH_MAX_ATTEMPTS` (3), `SIH_AUTH_LOCKOUT_MS` (30000), `SIH_DEFAULT_*_MS`.
+
+## Behaviour worth knowing
+
+- **`begin()` does not wait for WiFi.** Use `sih.waitForWiFi(ms)` if your setup needs a connection first.
+- **The menu is modal.** While a menu prompt waits for typing, `process()` does not return (30 s idle limit per prompt). Use `setIdleHook()` to keep time-critical work alive during that time. Command mode never blocks, except `wifi connect` / `wifi auto` / `reconnect`, which wait up to the connect timeout per network.
+- **Passwords:** stored in plain text in NVS/EEPROM. On ESP32 use flash encryption / NVS encryption if the device can be physically accessed. Passwords typed as `wifi connect <ssid> <password>` are echoed by the terminal; the menu masks them. Valid WPA passphrases are 8-63 characters (or 64 hex digits); an empty password means an open network.
+- **Serial monitor line ending:** "Newline" or "Both NL & CR".
+
+## Platform notes
+
+| | ESP32 | ESP8266 |
+|---|---|---|
+| Credential storage | NVS (`Preferences`), namespace `wifi_creds` | EEPROM, `SIH_EEPROM_SIZE` bytes from `SIH_EEPROM_OFFSET` |
+| Serial | any `Stream*` incl. USB-CDC | any `Stream*` |
+| Format strings | RAM | flash (`printf_P`) |
+
+## API (summary)
+
+```cpp
+class SIH {
+  SIH(Stream* port);
+  bool   begin(uint32_t baud = 115200);        // baud 0 = don't touch the port
+  void   process();                            // call from loop()
+  bool   registerCommand(name, cb, description, usage, category = "general");
+  bool   unregisterCommand(name);
+  bool   isConnected(); String getConnectedSSID(); String getLocalIP();
+  bool   waitForWiFi(uint32_t timeoutMs);
+  Stream& out();                               // the port, for use in command callbacks
+  static String features();                    // compiled-in feature list
+  bool   startTask(stackBytes = 6144, priority = 1, core = tskNO_AFFINITY);   // RTOS flag
+  void   stopTask();
+  // + the setters from the Configuration table
 };
 ```
 
-### Step 2: Create Your Custom Menu Function
+Internals (`WiFiManager`, `CredentialStore`, `CommandHandler`, `MenuSystem`, ...) live in namespace `sihlib` so they cannot clash with other libraries; see `src/SIH.h`.
 
-```cpp
-void showCustomMenu() {
-  sih.clearScreen();
-  sih.showHeader("Custom Device Control");
-  
-  std::vector<CustomMenuItem> customItems = {
-    {1, "Control LED", []() { controlLED(); }, "Turn LED on/off", true},
-    {2, "Read Sensor", []() { readSensor(); }, "Read sensor data", true},
-    {3, "Back to Main Menu", []() { sih.showMenu(MenuSystem::MAIN); }, "Return to main menu", true}
-  };
-  
-  // Display menu items
-  for (const auto& item : customItems) {
-    if (item.isEnabled) {
-      Serial.printf("%d. %s\n", item.id, item.label.c_str());
-      if (!item.description.isEmpty()) {
-        Serial.printf("   - %s\n", item.description.c_str());
-      }
-    }
-  }
-  
-  sih.showFooter();
-  Serial.print("\nSelect option (1-" + String(customItems.size()) + "): ");
-}
+## Migrating from 2.0
+
+No source changes needed. New: flags, RTOS task, history/completion, PIN lock, WiFi callbacks, `setWiFiManaged()`. The header gained `SIH_Config.h`; `SIH_Core.cpp` was split into `SIH_Shell.cpp` / `SIH_WiFi.cpp` / `SIH_Menu.cpp` (relevant only if you vendored the files).
+
+## Migrating from 1.x
+
+Most sketches need no change (`#include <SIH.h>`, `SIH sih(&Serial);`, `sih.begin()`, `sih.process()`, `sih.registerCommand(...)`). Things that differ:
+
+- `SIH` is now a real class, not a macro; `SIH_STORAGE` is gone. `ESP32_SIH.h` / `ESP8266_SIH.h` still exist as shims (`ESP32_SIH` / `ESP8266_SIH` are typedefs of `SIH`).
+- Internal classes moved into `namespace sihlib` (the old global `WiFiManager` collided with the popular WiFiManager library).
+- `begin()` no longer blocks while auto-connecting; use `waitForWiFi()`.
+- The constructor takes any `Stream*` (was `HardwareSerial*`), so USB-CDC boards compile.
+- Command names are case-insensitive and arguments can be quoted. `registerCommand` returns `bool`.
+- `creds clear` / "Clear All Networks" no longer drops the current connection.
+- ESP32 stored data is read as before. ESP8266 EEPROM uses a new format and migrates 1.x data automatically (see CHANGELOG for the 1.x bug this fixes).
+
+## Tests
+
+```sh
+sh test/host/run.sh             # needs only g++: ESP32 + ESP8266 x 7 flag configurations, mocked cores,
+                                # real threads for the RTOS task, link-time flag-mismatch guard, C++11..C++2b
+sh test/host/check_examples.sh  # every example under five flag configurations
 ```
 
-### Step 3: Add Menu Navigation to Existing System
-
-```cpp
-// Add a new menu option to the main menu
-void setup() {
-  sih.begin();
-  
-  // Register command to access custom menu
-  sih.registerCommand("device", 
-    [](const std::vector<String>& args) {
-      showCustomMenu();
-    },
-    "Access custom device controls",
-    "device",
-    "system"
-  );
-  
-  // Also add to main menu if desired
-  sih.addMenuItem(MenuSystem::MAIN, 
-    {5, "Device Control", []() { showCustomMenu(); }, "Custom device functions", true}
-  );
-}
-```
-
-### Advanced: Extending the Library
-
-For more permanent additions, you can modify the library source:
-
-1. **Add new menu type** to `MenuSystem::MenuType` enum in `ESP8266_SIH.h`/`ESP32_SIH.h`
-2. **Add menu items vector** to `MenuSystem` class
-3. **Implement menu handling** in `MenuSystem::showMenu()` and `MenuSystem::handleMenuInput()`
-4. **Add initialization** in `MenuSystem::initializeMenus()`
-
-## Configuration Options
-
-### Timeout Settings
-```cpp
-sih.setTimeout(60000);  // Set global timeout to 60 seconds
-```
-
-### Storage Configuration (Edit in Header Files)
-```cpp
-// In ESP8266_SIH.h or ESP32_SIH.h
-static const size_t MAX_NETWORKS = 10;        // Maximum stored networks
-static const size_t SSID_MAX_LENGTH = 64;     // Maximum SSID length
-static const size_t PASSWORD_MAX_LENGTH = 128; // Maximum password length
-```
-
-### WiFi Settings
-```cpp
-// Modify in WiFiManager::setupWiFi()
-WiFi.setTxPower(WIFI_POWER_19_5dBm);  // Adjust transmit power
-WiFi.setHostname("MyCustomDevice");   // Set custom hostname
-```
-
-## Platform Support
-
-### ESP8266
-- Uses EEPROM for credential storage
-- Compatible with ESP8266 Arduino Core v2.7.0+
-- Limited to 5 stored networks by default
-
-### ESP32
-- Uses NVS (Non-Volatile Storage) for credential storage
-- Compatible with ESP32 Arduino Core v1.0.0+
-- Better performance and memory management
-- Additional system information available
-
-The library automatically detects the platform and includes the appropriate implementation files. 
-
-## Examples
-
-The library includes several example sketches demonstrating different features:
-
-### Basic Usage (ESP32)
-```cpp
-#include <SIH.h>
-
-SIH sih(&Serial);
-
-void setup() {
-  if (!sih.begin(115200)) {
-    Serial.println("Failed to initialize ESP32_SIH");
-    while (true) delay(1000);
-  }
-  
-  sih.setTimeout(180000); // 3 minute timeout
-}
-
-void loop() {
-  sih.process();
-  delay(10);
-}
-```
-
-### Advanced Usage with Custom Commands
-```cpp
-#include <SIH.h>
-
-SIH sih(&Serial);
-
-void handleTemperatureCommand(const std::vector<String>& args) {
-  float temp = 25.5; // Read from sensor
-  Serial.printf("Current temperature: %.1f°C\n", temp);
-}
-
-void handleLEDCommand(const std::vector<String>& args) {
-  if (args.empty()) {
-    Serial.println("Usage: led <on|off>");
-    return;
-  }
-  
-  if (args[0] == "on") {
-    digitalWrite(LED_BUILTIN, HIGH);
-    Serial.println("LED turned ON");
-  } else if (args[0] == "off") {
-    digitalWrite(LED_BUILTIN, LOW);
-    Serial.println("LED turned OFF");
-  } else {
-    Serial.println("Invalid argument. Use 'on' or 'off'");
-  }
-}
-
-void setup() {
-  pinMode(LED_BUILTIN, OUTPUT);
-  
-  if (!sih.begin()) {
-    Serial.println("SIH initialization failed");
-    while (true) delay(1000);
-  }
-  
-  // Register custom commands
-  sih.registerCommand("temp", handleTemperatureCommand,
-    "Read temperature sensor", "temp", "sensors");
-    
-  sih.registerCommand("led", handleLEDCommand,
-    "Control built-in LED", "led <on|off>", "device");
-}
-
-void loop() {
-  sih.process();
-  delay(10);
-}
-```
-
-## API Documentation
-
-### Main SIH Class Methods
-
-| Method | Description | Parameters |
-|--------|-------------|------------|
-| `begin(uint32_t baudRate = 115200)` | Initialize the SIH system | Baud rate for serial communication |
-| `process()` | Process serial input and system tasks | None |
-| `registerCommand()` | Register a new command | See command registration section |
-| `setTimeout(unsigned long timeoutMs)` | Set inactivity timeout | Timeout in milliseconds |
-| `isConnected()` | Check WiFi connection status | None |
-| `getConnectedSSID()` | Get current SSID | None |
-
-### Menu System Methods
-
-| Method | Description |
-|--------|-------------|
-| `showMenu(MenuType type)` | Display specified menu |
-| `exitMenu()` | Exit menu mode |
-| `isInMenu()` | Check if in menu mode |
-| `setTimeout(unsigned long timeoutMs)` | Set menu timeout |
-
-## Contributing
-
-Contributions are welcome! Please follow these guidelines:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/your-feature`)
-3. Make your changes
-4. Ensure code follows the Arduino style guide for libraries 
-5. Update documentation if needed
-6. Submit a pull request
-
-### Best Practices for Library Development
-- Maintain compatibility with both ESP8266 and ESP32 platforms
-- Follow the Arduino library structure format 
-- Include comprehensive examples in the examples folder 
-- Document all public APIs and configuration options
-- Test on multiple hardware variants
+CI (`.github/workflows/ci.yml`) runs both and additionally compiles the examples with the real cores for ESP32, ESP32-S3, ESP32-C3 and ESP8266, including a no-WiFi build. Sanitizer runs (`-fsanitize=address,undefined` and `-fsanitize=thread`) are part of the release checklist, see `CONTRIBUTING.md`.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-Copyright (c) 2025 Haroon Raza
-https://github.com/voltvirtuoso/SerialInterfaceHandler.git
-
+MIT - see `LICENSE`.

@@ -1,23 +1,24 @@
 #######################################
-# Syntax Coloring Map For ESP_SIH
+# Syntax Coloring Map For SIH
 #######################################
 
 #######################################
 # Datatypes (KEYWORD1)
 #######################################
 
-ESP_SIH	KEYWORD1
+SIH	KEYWORD1
+sihlib	KEYWORD1
 WiFiManager	KEYWORD1
-EEPROMStorage	KEYWORD1
+CredentialStore	KEYWORD1
 CommandHandler	KEYWORD1
 HelpSystem	KEYWORD1
 MenuSystem	KEYWORD1
+LineReader	KEYWORD1
 WiFiScanResult	KEYWORD1
 NetworkCredential	KEYWORD1
 ConnectionStatus	KEYWORD1
 MenuItem	KEYWORD1
 CommandInfo	KEYWORD1
-EEPROMHeader	KEYWORD1
 
 #######################################
 # Methods and Functions (KEYWORD2)
@@ -26,19 +27,52 @@ EEPROMHeader	KEYWORD1
 begin	KEYWORD2
 process	KEYWORD2
 registerCommand	KEYWORD2
+unregisterCommand	KEYWORD2
+hasCommand	KEYWORD2
+executeCommand	KEYWORD2
+tokenize	KEYWORD2
 setTimeout	KEYWORD2
-autoReconnectWiFi	KEYWORD2
+setPrompt	KEYWORD2
+setEcho	KEYWORD2
+setAnsi	KEYWORD2
+setHostname	KEYWORD2
+setAutoReconnect	KEYWORD2
+setReconnectInterval	KEYWORD2
+setConnectTimeout	KEYWORD2
+setVerbose	KEYWORD2
+setIdleHook	KEYWORD2
+waitForWiFi	KEYWORD2
+setWiFiManaged	KEYWORD2
+onWiFiConnected	KEYWORD2
+onWiFiDisconnected	KEYWORD2
+setAccessPin	KEYWORD2
+setAutoLock	KEYWORD2
+lock	KEYWORD2
+isLocked	KEYWORD2
+startTask	KEYWORD2
+stopTask	KEYWORD2
+isTaskRunning	KEYWORD2
+features	KEYWORD2
+complete	KEYWORD2
+setCompleter	KEYWORD2
+poll	KEYWORD2
 isConnected	KEYWORD2
 getConnectedSSID	KEYWORD2
+getLocalIP	KEYWORD2
+out	KEYWORD2
 scanNetworks	KEYWORD2
 connect	KEYWORD2
+disconnect	KEYWORD2
 autoConnect	KEYWORD2
+update	KEYWORD2
 verifyConnection	KEYWORD2
 clearAllCredentials	KEYWORD2
 listStoredCredentials	KEYWORD2
+hasCredential	KEYWORD2
 removeCredential	KEYWORD2
 getStatus	KEYWORD2
 isStorageInitialized	KEYWORD2
+validateCredentials	KEYWORD2
 saveNetwork	KEYWORD2
 getNetwork	KEYWORD2
 removeNetwork	KEYWORD2
@@ -47,7 +81,6 @@ getAllNetworks	KEYWORD2
 getNetworkCount	KEYWORD2
 incrementConnectionAttempts	KEYWORD2
 markConnectionSuccessful	KEYWORD2
-executeCommand	KEYWORD2
 getCommandHelp	KEYWORD2
 getCategories	KEYWORD2
 getAvailableCommands	KEYWORD2
@@ -58,29 +91,33 @@ getHelpCategories	KEYWORD2
 showMenu	KEYWORD2
 handleMenuInput	KEYWORD2
 exitMenu	KEYWORD2
-scanNetworks	KEYWORD2
-connectToNetwork	KEYWORD2
-checkConnection	KEYWORD2
-showSystemStatus	KEYWORD2
-listStoredCredentials	KEYWORD2
-removeStoredCredential	KEYWORD2
-clearAllCredentials	KEYWORD2
-getUserInput	KEYWORD2
-getNumericInput	KEYWORD2
-clearScreen	KEYWORD2
-showHeader	KEYWORD2
-showFooter	KEYWORD2
+isInMenu	KEYWORD2
 getMenuTitle	KEYWORD2
+printSystemStatus	KEYWORD2
 
 #######################################
 # Constants (LITERAL1)
 #######################################
 
-EEPROM_SIZE	LITERAL1
-MAX_NETWORKS	LITERAL1
+SIH_VERSION	LITERAL1
+SIH_NVS_NAMESPACE	LITERAL1
+SIH_EEPROM_SIZE	LITERAL1
+SIH_EEPROM_OFFSET	LITERAL1
+SIH_DEFAULT_CONNECT_TIMEOUT_MS	LITERAL1
+SIH_DEFAULT_RECONNECT_INTERVAL_MS	LITERAL1
+SIH_DEFAULT_MENU_TIMEOUT_MS	LITERAL1
+SIH_MAX_LINE_LENGTH	LITERAL1
+SIH_ENABLE_WIFI	LITERAL1
+SIH_ENABLE_WIFI_AUTORECONNECT	LITERAL1
+SIH_ENABLE_MENU	LITERAL1
+SIH_ENABLE_SYSTEM_COMMANDS	LITERAL1
+SIH_ENABLE_HISTORY	LITERAL1
+SIH_ENABLE_TAB_COMPLETE	LITERAL1
+SIH_ENABLE_AUTH	LITERAL1
+SIH_ENABLE_RTOS	LITERAL1
+SIH_HISTORY_SIZE	LITERAL1
+SIH_AUTH_MAX_ATTEMPTS	LITERAL1
+SIH_AUTH_LOCKOUT_MS	LITERAL1
 SSID_MAX_LENGTH	LITERAL1
 PASSWORD_MAX_LENGTH	LITERAL1
-EEPROM_MAGIC	LITERAL1
-HEADER_ADDR	LITERAL1
-NETWORKS_ADDR	LITERAL1
-RECONNECT_DELAY	LITERAL1
+MAX_NETWORKS	LITERAL1

@@ -1,8 +1,8 @@
 {
   "name": "Serial Interface Handler",
-  "version": "1.0.0",
-  "description": "Unified serial interface handler for ESP8266 and ESP32",
-  "keywords": "wifi, serial, interface, handler, esp8266, esp32",
+  "version": "2.1.0",
+  "description": "Serial command shell, WiFi manager and credential storage for ESP32 and ESP8266",
+  "keywords": "wifi, serial, shell, cli, credentials, esp8266, esp32",
   "repository": {
     "type": "git",
     "url": "https://github.com/voltvirtuoso/SerialInterfaceHandler.git"
@@ -18,12 +18,10 @@
   "frameworks": "arduino",
   "platforms": ["espressif8266", "espressif32"],
   "headers": "SIH.h",
-  "dependencies": {
-    "espressif8266": {
-      "version": ">=2.7.0"
-    },
-    "espressif32": {
-      "version": ">=1.0.0"
-    }
-  }
+  "examples": [
+    { "name": "BasicUsage", "base": "examples/BasicUsage", "files": ["BasicUsage.ino"] },
+    { "name": "CustomCommands", "base": "examples/CustomCommands", "files": ["CustomCommands.ino"] },
+    { "name": "RTOSTask", "base": "examples/RTOSTask", "files": ["RTOSTask.ino"] },
+    { "name": "SecureShell", "base": "examples/SecureShell", "files": ["SecureShell.ino"] }
+  ]
 }
